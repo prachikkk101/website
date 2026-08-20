@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useContext } from 'react';
+import { useState, useMemo, useEffect, useContext, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import { exportStockData } from '../utils/exportExcel';
 import SlidePanel, { Field, Input, Select, SectionTitle } from '../components/SlidePanel';
 import { useToast } from '../components/Toast';
@@ -749,6 +750,34 @@ export default function Inventory() {
   // so it already triggers a re-fetch. Including siteLoading caused 2-3 extra fires on mount.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invSiteId, invGA, invCity]);
+
+  // ── Refetch on navigation to /inventory ──────────────────────────────────────
+  // React Router keeps this component mounted inside <Layout>. If you navigate away
+  // and come back, the deps above don't change so the data stays stale.
+  // This useEffect catches that case: whenever pathname becomes /inventory, refetch.
+  const { pathname } = useLocation();
+  const fetchInventoryNow = useCallback(async () => {
+    const hasDirectSiteId = invSiteId && invSiteId !== 'all' && invSiteId !== null;
+    if (!hasDirectSiteId && (!invGA || !invCity || !invSiteId)) return;
+    try {
+      setLoading(true);
+      const items = await stockAPI.getAll(invSiteId);
+      setStockData(mapStockData(items));
+      setError(null);
+    } catch (e) {
+      console.error('Failed to refresh stock on navigation:', e);
+    } finally {
+      setLoading(false);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invSiteId, invGA, invCity]);
+
+  useEffect(() => {
+    if (pathname === '/inventory') {
+      fetchInventoryNow();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   useEffect(() => {
     if (panelOpen) {

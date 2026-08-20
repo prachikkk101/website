@@ -223,7 +223,9 @@ export const createPNGConnection = async (req: AuthenticatedRequest, res: Respon
     if (data.materialsUsed && data.materialsUsed.length > 0) {
       const materialsSnapshot = data.materialsUsed;
       const siteIdSnapshot = siteId;
+      console.log(`[DEDUCTION CHECK] PNG Create — scheduling setImmediate for ${materialsSnapshot.length} material(s):`, JSON.stringify(materialsSnapshot));
       setImmediate(async () => {
+        console.log(`[DEDUCTION CHECK] PNG Create setImmediate FIRED — siteId=${siteIdSnapshot}, materials=${JSON.stringify(materialsSnapshot)}`);
         console.log(`[PNG create] 🟡 Background stock deduction starting for ${materialsSnapshot.length} material(s)...`);
         for (const mat of materialsSnapshot) {
           if (Number(mat.qty) > 0) {
@@ -232,6 +234,8 @@ export const createPNGConnection = async (req: AuthenticatedRequest, res: Respon
         }
         console.log(`[PNG create] 🟢 Background stock deduction complete.`);
       });
+    } else {
+      console.log('[DEDUCTION CHECK] PNG Create — materialsUsed is empty, no stock deduction scheduled');
     }
 
     // Response sent immediately — stock deduction runs in background

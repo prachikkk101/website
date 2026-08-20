@@ -8,15 +8,23 @@ import prisma from '../config/db';
  *   Phantom rows (received:0, issued:N) cause confusing negative inStore values.
  */
 export async function adjustInventoryStock(siteId: string, materialName: string, delta: number) {
-  if (!siteId || !materialName || delta === 0) return;
+  console.log(`[DEDUCTION CHECK] adjustInventoryStock called — siteId=${siteId}, material="${materialName}", delta=${delta}`);
+  if (!siteId || !materialName || delta === 0) {
+    console.log(`[DEDUCTION CHECK] Early return — siteId=${!!siteId}, materialName=${!!materialName}, delta=${delta}`);
+    return;
+  }
   const name = materialName.trim();
-  if (!name) return;
+  if (!name) {
+    console.log('[DEDUCTION CHECK] Early return — trimmed name is empty');
+    return;
+  }
 
   try {
     // 1. Try exact match first
     let invItem = await prisma.inventoryItem.findUnique({
       where: { siteId_material: { siteId, material: name } },
     });
+    console.log(`[DEDUCTION CHECK] Exact match for "${name}" in site ${siteId}:`, invItem ? `FOUND (id=${invItem.id}, issued=${invItem.issued}, received=${invItem.received})` : 'NOT FOUND');
 
     // 2. If exact match not found, try case-insensitive / trimmed match for siteId
     if (!invItem) {
@@ -24,9 +32,13 @@ export async function adjustInventoryStock(siteId: string, materialName: string,
         where: { siteId },
         select: { id: true, material: true, received: true, issued: true, returned: true, inStore: true },
       });
+      console.log(`[DEDUCTION CHECK] All materials in site ${siteId}:`, siteItems.map(i => i.material));
       const match = siteItems.find(i => i.material.trim().toLowerCase() === name.toLowerCase());
       if (match) {
+        console.log(`[DEDUCTION CHECK] Case-insensitive match found: "${match.material}"`);
         invItem = match as any;
+      } else {
+        console.log(`[DEDUCTION CHECK] No case-insensitive match found for "${name}"`);
       }
     }
 
@@ -34,20 +46,26 @@ export async function adjustInventoryStock(siteId: string, materialName: string,
 
     // 3. If found, update
     if (invItem) {
+      const issuedBefore = invItem.issued;
       const newIssued = Math.max(0, invItem.issued + roundDelta);
       const newInStore = invItem.received - newIssued - invItem.returned;
+      console.log(`[DEDUCTION CHECK] Stock BEFORE: material="${invItem.material}", issued=${issuedBefore}, received=${invItem.received}, returned=${invItem.returned}, inStore=${invItem.inStore}`);
+      console.log(`[DEDUCTION CHECK] Applying delta=${roundDelta >= 0 ? '+' : ''}${roundDelta} → newIssued=${newIssued}, newInStore=${newInStore}`);
       await prisma.inventoryItem.update({
         where: { id: invItem.id },
         data: { issued: newIssued, inStore: newInStore, updatedAt: new Date() },
       });
+      console.log(`[DEDUCTION CHECK] Stock AFTER: material="${invItem.material}", issued=${newIssued}, inStore=${newInStore} ✅`);
       console.log(`[stockHelper] ✅ Updated "${invItem.material}" for site ${siteId}: delta=${roundDelta >= 0 ? '+' : ''}${roundDelta}, issued=${newIssued}, inStore=${newInStore}`);
     } else {
       // 4. Material not in inventory — log warning, do NOT create phantom row.
       // Phantom rows (received:0, issued:N, inStore:-N) are confusing and pollute inventory.
       // Admins must first receive this material in the Inventory page before it can be deducted.
+      console.warn(`[DEDUCTION CHECK] ⚠️ MATERIAL NOT FOUND — "${name}" not in inventory for site ${siteId}. Delta=${roundDelta} NOT applied. Must receive this material first.`);
       console.warn(`[stockHelper] ⚠️ SKIP — "${name}" not found in inventory for site ${siteId}. Delta=${roundDelta} not applied. Receive this material in the Inventory page first.`);
     }
   } catch (err: any) {
+    console.error(`[DEDUCTION CHECK] ❌ EXCEPTION — Stock adjustment failed for "${name}" (site: ${siteId}):`, err.message, err);
     console.error(`[stockHelper] ❌ Stock adjustment failed for "${name}" (site: ${siteId}):`, err.message);
   }
 }
